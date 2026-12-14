@@ -46,6 +46,8 @@ _CAMPOS_ATUALIZAVEIS = {
     "progresso",
     "resultado",
     "erro",
+    "workspace_path",
+    "workspace_repo_path",
 }
 
 
@@ -84,6 +86,8 @@ def inicializar() -> None:
                 progresso INTEGER NOT NULL DEFAULT 0,
                 resultado TEXT,
                 erro TEXT,
+                workspace_path TEXT,
+                workspace_repo_path TEXT,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
             )
@@ -96,6 +100,12 @@ def inicializar() -> None:
         if "descricao" not in colunas:
             conexao.execute(
                 "ALTER TABLE tasks ADD COLUMN descricao TEXT NOT NULL DEFAULT ''"
+            )
+        if "workspace_path" not in colunas:
+            conexao.execute("ALTER TABLE tasks ADD COLUMN workspace_path TEXT")
+        if "workspace_repo_path" not in colunas:
+            conexao.execute(
+                "ALTER TABLE tasks ADD COLUMN workspace_repo_path TEXT"
             )
         conexao.execute(
             "CREATE INDEX IF NOT EXISTS idx_tasks_status_id ON tasks(status, id)"
@@ -174,6 +184,10 @@ def atualizar_tarefa(tarefa_id: int, **campos: Any) -> dict[str, Any] | None:
         "progresso": "UPDATE tasks SET progresso = ? WHERE id = ?",
         "resultado": "UPDATE tasks SET resultado = ? WHERE id = ?",
         "erro": "UPDATE tasks SET erro = ? WHERE id = ?",
+        "workspace_path": "UPDATE tasks SET workspace_path = ? WHERE id = ?",
+        "workspace_repo_path": (
+            "UPDATE tasks SET workspace_repo_path = ? WHERE id = ?"
+        ),
     }
     with conectar() as conexao:
         existe = conexao.execute(
@@ -232,6 +246,7 @@ def reivindicar_proxima(
                 UPDATE tasks
                 SET trabalhador_resolvido = ?, status = 'delegando',
                     progresso = 10, resultado = NULL, erro = NULL,
+                    workspace_path = NULL, workspace_repo_path = NULL,
                     updated_at = ?
                 WHERE id = ? AND status = 'na_fila'
                 """,
@@ -245,14 +260,46 @@ def reivindicar_proxima(
     return buscar_tarefa(int(tarefa["id"]))
 
 
-def recuperar_interrompidas() -> int:
-    """Devolve à fila tarefas que estavam em execução quando o app fechou."""
+def listar_interrompidas() -> list[dict[str, Any]]:
+    """Lista tarefas que estavam em execução quando o app fechou."""
+    with conectar() as conexao:
+        linhas = conexao.execute(
+            """
+            SELECT * FROM tasks
+            WHERE status IN ('delegando', 'executando')
+            ORDER BY id ASC
+            """
+        ).fetchall()
+    return [dict(linha) for linha in linhas]
+
+
+def recuperar_tarefa(tarefa_id: int) -> bool:
+    """Devolve uma tarefa interrompida à fila, sem workspace residual."""
     with conectar() as conexao:
         cursor = conexao.execute(
             """
             UPDATE tasks
             SET status = 'na_fila', progresso = 0,
                 trabalhador_resolvido = NULL, resultado = NULL, erro = NULL,
+                workspace_path = NULL, workspace_repo_path = NULL,
+                updated_at = ?
+            WHERE id = ? AND status IN ('delegando', 'executando')
+            """,
+            (_agora(), tarefa_id),
+        )
+        conexao.commit()
+        return cursor.rowcount == 1
+
+
+def recuperar_interrompidas() -> int:
+    """Devolve à fila tarefas interrompidas sem workspace para descartar."""
+    with conectar() as conexao:
+        cursor = conexao.execute(
+            """
+            UPDATE tasks
+            SET status = 'na_fila', progresso = 0,
+                trabalhador_resolvido = NULL, resultado = NULL, erro = NULL,
+                workspace_path = NULL, workspace_repo_path = NULL,
                 updated_at = ?
             WHERE status IN ('delegando', 'executando')
             """,

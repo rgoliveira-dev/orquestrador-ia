@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 from typing import Any
 
 from . import config, db, workers
@@ -28,6 +29,41 @@ class Executor:
     async def _notificar(self, tarefa: dict[str, Any] | None) -> None:
         if tarefa is not None:
             await self._broadcast({"tipo": "tarefa", "tarefa": tarefa})
+
+    async def recuperar_interrompidas(self) -> tuple[int, int]:
+        """Descarta workspaces parciais e devolve tarefas interrompidas à fila.
+
+        Retorna a quantidade recuperada e a quantidade que ficou em erro
+        porque o workspace parcial não pôde ser descartado com segurança.
+        """
+        recuperadas = 0
+        falhas = 0
+        for tarefa in db.listar_interrompidas():
+            tarefa_id = int(tarefa["id"])
+            workspace_texto = tarefa.get("workspace_path")
+            if workspace_texto:
+                repo_texto = tarefa.get("workspace_repo_path")
+                descartado = await workers.descartar_workspace(
+                    Path(str(workspace_texto)),
+                    Path(str(repo_texto)) if repo_texto else None,
+                )
+                if not descartado:
+                    falhas += 1
+                    db.atualizar_tarefa(
+                        tarefa_id,
+                        status=db.STATUS_ERRO,
+                        progresso=100,
+                        erro=(
+                            "A execução foi interrompida e o workspace "
+                            f"parcial em {workspace_texto} não pôde ser "
+                            "descartado automaticamente. Revise e remova "
+                            "essa pasta manualmente antes de tentar de novo."
+                        ),
+                    )
+                    continue
+            if db.recuperar_tarefa(tarefa_id):
+                recuperadas += 1
+        return recuperadas, falhas
 
     async def _processar(self, tarefa: dict[str, Any]) -> None:
         tarefa_id = int(tarefa["id"])

@@ -42,10 +42,16 @@ executor = Executor(broadcast)
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     db.inicializar()
-    recuperadas = db.recuperar_interrompidas()
+    recuperadas, falhas_recuperacao = await executor.recuperar_interrompidas()
     if recuperadas:
         logger.warning(
             "%s tarefa(s) interrompida(s) voltaram para a fila.", recuperadas
+        )
+    if falhas_recuperacao:
+        logger.error(
+            "%s tarefa(s) interrompida(s) ficaram em erro porque o "
+            "workspace parcial não pôde ser descartado.",
+            falhas_recuperacao,
         )
     if config.SEED_EXAMPLES:
         db.semear_exemplos()

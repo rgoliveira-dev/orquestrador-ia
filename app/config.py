@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.1.0"
 
 
 def _env_bool(name: str, default: bool) -> bool:
@@ -47,6 +47,14 @@ def _env_text(name: str, default: str) -> str:
     return value or default
 
 
+def _env_choice(name: str, default: str, choices: set[str]) -> str:
+    value = _env_text(name, default).lower()
+    if value not in choices:
+        opcoes = ", ".join(sorted(choices))
+        raise ValueError(f"Variável {name} inválida: use {opcoes}.")
+    return value
+
+
 DEMO_MODE: bool = _env_bool("DEMO_MODE", True)
 SEED_EXAMPLES: bool = _env_bool("ORQUESTRADOR_SEED", True)
 EXECUTOR_ENABLED: bool = _env_bool("ORQUESTRADOR_EXECUTOR", True)
@@ -60,6 +68,12 @@ DATABASE_PATH: str = _env_text(
 
 CLAUDE_COMMAND: str = _env_text("CLAUDE_COMMAND", "claude")
 CLAUDE_WORKDIR: str = _env_text("CLAUDE_WORKDIR", str(PROJECT_ROOT))
+CLAUDE_WORKTREE_MODE: str = _env_choice(
+    "CLAUDE_WORKTREE_MODE", "auto", {"auto", "off"}
+)
+CLAUDE_WORKTREE_ROOT: str = _env_text(
+    "CLAUDE_WORKTREE_ROOT", str(PROJECT_ROOT / ".orquestrador" / "worktrees")
+)
 CLAUDE_TIMEOUT_SECONDS: int = _env_int("CLAUDE_TIMEOUT_SECONDS", 300, 1, 3600)
 GPT_TIMEOUT_SECONDS: int = _env_int("GPT_TIMEOUT_SECONDS", 120, 1, 900)
 

@@ -14,6 +14,7 @@ O projeto recebe tarefas, escolhe quem deve executar, acompanha cada estado em t
 - Mostra fila, delegação, execução, resolução, espera e erro ao vivo.
 - Persiste tarefas e resultados em SQLite.
 - Recupera tarefas interrompidas quando o aplicativo é reiniciado.
+- Isola tarefas simultâneas do Claude Code em git worktrees separados quando o repositório está limpo. Sem worktree seguro, executa uma tarefa do Claude Code por vez.
 - Funciona em modo demonstração sem chave e sem custo.
 - No modo real, chama o Claude Code pela linha de comando local e o GPT pela API da OpenAI.
 - Não finge executar tarefas no Muse. Como não existe API pública do Muse para esta integração, essas tarefas ficam aguardando resolução manual e podem ser concluídas no painel.
@@ -130,6 +131,16 @@ $env:CLAUDE_WORKDIR = "C:\Users\SeuUsuario\Documents\MeuProjeto"
 
 Use somente tarefas confiáveis no modo real. Uma tarefa de código pode pedir alterações na pasta definida em `CLAUDE_WORKDIR`, respeitando as permissões e confirmações do próprio Claude Code.
 
+### Isolamento das tarefas do Claude Code
+
+Com `CLAUDE_WORKTREE_MODE=auto`, o padrão, cada tarefa do Claude Code ganha um git worktree próprio quando `CLAUDE_WORKDIR` está dentro de um repositório Git limpo, com pelo menos um commit. Assim, tarefas simultâneas podem alterar o mesmo arquivo sem sobrescrever uma à outra. O resultado da tarefa mostra o caminho do workspace isolado. Revise as alterações nessa pasta antes de integrar ao repositório principal. O orquestrador não faz merge, commit nem push automaticamente.
+
+Se o repositório tiver alterações não commitadas, se a pasta não for um repositório Git ou se o isolamento estiver desligado, o Claude Code roda uma tarefa por vez na pasta original. Isso evita esconder alterações locais que não apareceriam em um worktree novo.
+
+Se o aplicativo fechar durante uma tarefa isolada, a próxima inicialização descarta o worktree parcial antes de devolver a tarefa à fila. Se uma tarefa isolada falhar ou passar do tempo limite, o worktree parcial também é descartado. Workspaces de tarefas concluídas são mantidos para revisão.
+
+Os worktrees ficam em `.orquestrador/worktrees` dentro da pasta do projeto, salvo quando `CLAUDE_WORKTREE_ROOT` aponta para outro local.
+
 ## Variáveis de ambiente
 
 | Variável | Padrão | Uso |
@@ -143,6 +154,8 @@ Use somente tarefas confiáveis no modo real. Uma tarefa de código pode pedir a
 | `MAX_CONCURRENT_TASKS` | `3` | Limite de tarefas simultâneas, entre 1 e 10 |
 | `CLAUDE_COMMAND` | `claude` | Comando do Claude Code CLI |
 | `CLAUDE_WORKDIR` | pasta do projeto | Pasta de trabalho do Claude Code |
+| `CLAUDE_WORKTREE_MODE` | `auto` | `auto` isola tarefas em git worktrees quando seguro, `off` roda uma por vez |
+| `CLAUDE_WORKTREE_ROOT` | `.orquestrador/worktrees` | Pasta onde os worktrees das tarefas são criados |
 | `CLAUDE_TIMEOUT_SECONDS` | `300` | Tempo máximo de uma execução do Claude Code |
 | `GPT_TIMEOUT_SECONDS` | `120` | Tempo máximo de uma chamada à OpenAI |
 
@@ -228,6 +241,7 @@ semgrep --config auto
 - Erros internos não expõem stack trace para o navegador.
 - Respostas de erro da OpenAI não são ecoadas integralmente no painel.
 - Tarefas reais do Claude Code devem ser tratadas como comandos confiáveis na pasta de trabalho escolhida.
+- O descarte automático só remove worktrees dentro de `CLAUDE_WORKTREE_ROOT`. Caminhos fora dessa raiz nunca são apagados automaticamente.
 
 ## Estrutura
 
